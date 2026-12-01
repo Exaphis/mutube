@@ -10,7 +10,8 @@
 // in software and are too slow for 4K60 (Apple TV 4K 1st gen, AppleTV6-2) the video then falls
 // behind the audio. Google's own limit for that device is 1440p at any fps, or above 1440p at
 // 30fps or less. So unless the device is a known-fast model (2nd gen AppleTV11-1, 3rd gen
-// AppleTV14-1), refuse formats above 2560x1440 that are over 30fps or have no framerate given.
+// AppleTV14-1, or 4th gen AppleTV18-1), refuse formats above 2560x1440 that are over 30fps
+// or have no framerate given.
 // Native patches are left alone, they are fine on the 3rd gen.
 //
 // HDR cap: HDR is VP9 profile 2 (vp09.02, 10-bit), which is heavier to decode in software than
@@ -33,10 +34,10 @@ document.mutube = true;
 
 var BLOCK_4K_HDR = false;
 var ua = navigator.userAgent || '';
-var fastBox = /AppleTV(11|14)[-,]1/.test(ua);
+var fastBox = /AppleTV(11|14|18)[-,]1/.test(ua);
 var hdBox = /AppleTV5[-,]3/.test(ua);
 var capOn = !fastBox;
-var SHOW_BANNER = !/AppleTV(5[-,]3|6[-,]2|11[-,]1|14[-,]1)/.test(ua);
+var SHOW_BANNER = !/AppleTV(5[-,]3|6[-,]2|11[-,]1|14[-,]1|18[-,]1)/.test(ua);
 
 // Cobalt goes straight from readyState "loading" to "complete" without ever firing
 // DOMContentLoaded. TizenTube is injected while still "loading", so its modules that
