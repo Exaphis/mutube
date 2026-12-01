@@ -50,7 +50,7 @@ when decoding demanding formats. It applies these caps automatically:
 | --- | --- |
 | Apple TV HD | VP9 up to 1080p30 or 720p. Uses H.264 for 1080p60. |
 | Apple TV 4K (1st generation) | Allows 1440p60 and 4K30, but blocks 4K60. HDR allows 1080p60, 1440p30 and 4K30. |
-| Apple TV 4K (2nd and 3rd generations) | No additional caps. |
+| Apple TV 4K (2nd through 4th generations) | No additional caps. |
 | Unrecognized models | Same general caps as the 4K (1st generation). |
 
 Known issues:
