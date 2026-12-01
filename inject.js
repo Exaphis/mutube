@@ -9,28 +9,6 @@
 if (document.mutube) return;
 document.mutube = true;
 
-var QUICK_SKIP_KEY = 'enableQuickSkip';
-var QUICK_SKIP_CONFIG = 'ytaf-configuration';
-
-function isQuickSkipEnabled() {
-  try {
-    var config = window.localStorage.getItem(QUICK_SKIP_CONFIG);
-    return !config || !new RegExp('"' + QUICK_SKIP_KEY + '"\\s*:\\s*false').test(config);
-  } catch (e) {
-    return true;
-  }
-}
-
-try {
-  var quickSkipConfig = window.localStorage.getItem(QUICK_SKIP_CONFIG);
-  var quickSkipSettings = quickSkipConfig ? JSON.parse(quickSkipConfig) : {};
-  if (!quickSkipSettings || typeof quickSkipSettings !== 'object') quickSkipSettings = {};
-  if (typeof quickSkipSettings[QUICK_SKIP_KEY] !== 'boolean') {
-    quickSkipSettings[QUICK_SKIP_KEY] = true;
-    window.localStorage.setItem(QUICK_SKIP_CONFIG, JSON.stringify(quickSkipSettings));
-  }
-} catch (e) {}
-
 // Cobalt goes straight from readyState "loading" to "complete" without ever firing
 // DOMContentLoaded. TizenTube is injected while still "loading", so its modules that
 // wait for that event (player buttons incl. Speed Controls, extra subtitles) never
@@ -64,6 +42,28 @@ window.MediaSource.isTypeSupported = function(mimeType) {
   const cleaned = filtered.join('; ');
   return originalIsTypeSupported(cleaned);
 };
+
+var QUICK_SKIP_KEY = 'enableQuickSkip';
+var QUICK_SKIP_CONFIG = 'ytaf-configuration';
+
+function isQuickSkipEnabled() {
+  try {
+    var config = window.localStorage.getItem(QUICK_SKIP_CONFIG);
+    return !config || !new RegExp('"' + QUICK_SKIP_KEY + '"\\s*:\\s*false').test(config);
+  } catch (e) {
+    return true;
+  }
+}
+
+try {
+  var quickSkipConfig = window.localStorage.getItem(QUICK_SKIP_CONFIG);
+  var quickSkipSettings = quickSkipConfig ? JSON.parse(quickSkipConfig) : {};
+  if (!quickSkipSettings || typeof quickSkipSettings !== 'object') quickSkipSettings = {};
+  if (typeof quickSkipSettings[QUICK_SKIP_KEY] !== 'boolean') {
+    quickSkipSettings[QUICK_SKIP_KEY] = true;
+    window.localStorage.setItem(QUICK_SKIP_CONFIG, JSON.stringify(quickSkipSettings));
+  }
+} catch (e) {}
 
 var pressedQuickSkipKeys = {};
 var lastQuickSkipTime = 0;
