@@ -93,6 +93,7 @@ function hasVisibleQuickSkipNode(root, sel) {
 }
 
 function isQuickSkipBlockedByUi(e) {
+  if (document.body && document.body.classList.contains('WEB_PAGE_TYPE_SHORTS')) return true;
   var paths = e.composedPath ? [e.composedPath()] : [];
   [document.activeElement, e.target].forEach(function (el) {
     var path = [];
