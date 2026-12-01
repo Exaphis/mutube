@@ -29,6 +29,14 @@ SAVE_SIZE = 0xB0
 # Register pairs saved/restored by stubs; order defines stack slot offsets.
 REG_PAIRS = [(0, 1), (2, 3), (4, 5), (6, 7), (8, 9), (10, 11), (12, 13), (14, 15), (16, 17), (18, 19), (29, 30)]
 
+# Ordered __TEXT padding sources used by the first-fit patch allocator:
+# - "header": padding between Mach-O load commands and __text (legacy cave)
+# - "text_tail": zero-filled slack at the end of __TEXT after all sections
+# - "text_gaps": zero-filled alignment gaps between __TEXT sections
+# Reorder, drop entries, or insert explicit (start_off, end_off) tuples if needed.
+PATCH_CAVES = ("header", "text_tail", "text_gaps")
+MIN_TEXT_GAP_BYTES = 64
+
 # 4.54.01 only. Store function entry VAs and derive patch sites by skipping
 # the stack/frame prologue at runtime.
 # We do not patch entry directly: our BL->stub->ret flow must run after prologue.
@@ -179,14 +187,52 @@ def load_payload():
     return cleaned.encode("ascii")
 
 
+def find_text_caves(data, text_seg, text_off, header_end):
+    """Discover zero-filled executable/readable padding caves in __TEXT."""
+    seg_start = text_seg.file_offset
+    seg_end = seg_start + min(text_seg.file_size, text_seg.virtual_size)
+    sections = sorted(
+        (s for s in text_seg.sections if s.size > 0 and s.offset >= seg_start),
+        key=lambda s: s.offset,
+    )
+
+    by_kind = {"header": [], "text_tail": [], "text_gaps": []}
+    if header_end < text_off:
+        by_kind["header"].append(("header", header_end, text_off))
+
+    if sections:
+        tail_start = (max(s.offset + s.size for s in sections) + 15) & ~15
+        if tail_start < seg_end and not any(data[tail_start:seg_end]):
+            by_kind["text_tail"].append(("text_tail", tail_start, seg_end))
+
+        prev_end = sections[0].offset + sections[0].size
+        for sec in sections[1:]:
+            gap_start = (prev_end + 15) & ~15
+            gap_end = sec.offset
+            if gap_end - gap_start >= MIN_TEXT_GAP_BYTES and not any(data[gap_start:gap_end]):
+                by_kind["text_gaps"].append((f"gap:{sec.name}", gap_start, gap_end))
+            prev_end = max(prev_end, sec.offset + sec.size)
+
+    caves = []
+    for entry in PATCH_CAVES:
+        if isinstance(entry, str):
+            caves.extend(by_kind.get(entry, ()))
+        else:
+            start, end = entry
+            if not (seg_start <= start < end <= seg_end) or any(data[start:end]):
+                raise ValueError(f"invalid custom __TEXT cave: {hex(start)}..{hex(end)}")
+            caves.append((f"custom:{hex(start)}", start, end))
+    return caves
+
+
 def parse_macho_info(data):
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_path = Path(tmpdir) / "input.macho"
         tmp_path.write_bytes(data)
         binary = lief.parse(str(tmp_path))
 
-    # We patch instructions in __text and store new data/stubs in header padding
-    # inside __TEXT (between Mach-O load commands and __text start).
+    # We patch instructions in __text and store new data/stubs in unused
+    # padding inside __TEXT (header gap first, spilling into tail/gap caves).
     text = binary.get_section("__text")
     stubs = binary.get_section("__stubs")
     text_seg = next((s for s in binary.segments if s.name == "__TEXT"), None)
@@ -194,13 +240,15 @@ def parse_macho_info(data):
     if not text or not stubs or not text_seg or not dysym:
         raise ValueError("required Mach-O structures missing (__TEXT/__text/__stubs/dysymtab)")
 
+    header_end = text_seg.file_offset + 32 + binary.header.sizeof_cmds
     return {
         "text_va": text.virtual_address,
         "text_off": text.offset,
         "text_size": text.size,
         "text_seg_va": text_seg.virtual_address,
         "text_seg_off": text_seg.file_offset,
-        "header_end": 32 + binary.header.sizeof_cmds,
+        "header_end": header_end,
+        "caves": find_text_caves(data, text_seg, text.offset, header_end),
         "stubs": stubs,
         "dysym": dysym,
     }
@@ -263,18 +311,29 @@ def resolve_stub_va(info, symbol_name):
 
 
 class Allocator:
-    # Tiny bump allocator for header padding region.
-    def __init__(self, start, end):
-        self.cursor = start
-        self.end = end
+    # First-fit bump allocator across __TEXT padding caves.
+    def __init__(self, caves):
+        if not caves:
+            raise ValueError("no __TEXT padding caves available")
+        self.caves = [
+            {"name": name, "start": start, "end": end, "cursor": start}
+            for name, start, end in caves
+        ]
 
     def alloc(self, size, align=1):
-        self.cursor = (self.cursor + align - 1) & ~(align - 1)
-        off = self.cursor
-        self.cursor += size
-        if self.cursor > self.end:
-            raise ValueError("patch region out of space")
-        return off
+        for cave in self.caves:
+            off = (cave["cursor"] + align - 1) & ~(align - 1)
+            if off + size <= cave["end"]:
+                cave["cursor"] = off + size
+                return off
+        avail = ", ".join(f"{c['name']}:{c['end'] - c['cursor']}B" for c in self.caves)
+        raise ValueError(f"patch region out of space for {size}B ({avail})")
+
+    def usage(self):
+        return [
+            (c["name"], c["cursor"] - c["start"], c["end"] - c["start"], c["start"], c["end"])
+            for c in self.caves
+        ]
 
 
 def emit_log(addrs, key, include_ra, enabled):
@@ -417,10 +476,7 @@ def build_stub(kind, stub_va, addrs, orig_ins, enable_printf_logs):
 
 def patch_binary(data, enable_printf_logs=False):
     info = parse_macho_info(data)
-    start, end = info["header_end"], info["text_off"]
-    if start >= end:
-        raise ValueError("no __TEXT padding available for stubs")
-    alloc = Allocator(start, end)
+    alloc = Allocator(info["caves"])
 
     def put(blob, align=4):
         off = alloc.alloc(len(blob), align)
@@ -428,7 +484,7 @@ def patch_binary(data, enable_printf_logs=False):
         return off
 
     js = load_payload()
-    # Embed runtime strings and payload in __TEXT header padding.
+    # Embed runtime strings and payload across available __TEXT caves.
     offs = {
         "yttv": put(YTTV_NEEDLE + b"\0"),
         "inject": put(js + b"\0"),
@@ -447,7 +503,6 @@ def patch_binary(data, enable_printf_logs=False):
             "log_csp_entry": put(LOG_CSP_ENTRY + b"\0"),
             "log_csp_inject": put(LOG_CSP_INJECT + b"\0"),
         }
-    alloc.alloc(0, 16)
 
     f2v = lambda off: info["text_seg_va"] + (off - info["text_seg_off"])
     addrs = {k: f2v(v) for k, v in offs.items()}
@@ -481,10 +536,13 @@ def patch_binary(data, enable_printf_logs=False):
     for p in resolved:
         stubs[p["name"]] = {"len": len(build_stub(p["kind"], 0, addrs, p["orig"], enable_printf_logs))}
     for p in resolved:
-        off = alloc.alloc(stubs[p["name"]]["len"], 4)
+        off = alloc.alloc(stubs[p["name"]]["len"], 16)
         stubs[p["name"]] |= {"off": off, "va": f2v(off)}
     for p in resolved:
         stubs[p["name"]]["blob"] = build_stub(p["kind"], stubs[p["name"]]["va"], addrs, p["orig"], enable_printf_logs)
+
+    for name, used, cap, start, end in alloc.usage():
+        print(f"Cave {name}: {used} / {cap} bytes ({hex(start)}..{hex(end)})")
 
     out = []
     for p in resolved:
