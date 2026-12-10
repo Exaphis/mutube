@@ -104,7 +104,14 @@ function isQuickSkipBlockedByUi(e) {
   var browseSel = 'ytlr-button, ytlr-squeezeback-player, ytlr-tile-renderer, ytlr-guide-item, ytlr-pivot-bar-item, ' + relSel;
   var dlgSel = '[role="dialog"], [aria-modal="true"], ytlr-popup-container, ytlr-dialog-renderer';
   var paneSel = '.overlay-panel, ' + dlgSel;
-  var inCtrls = false, inBrowse = false, inPane = false;
+  // SponsorBlock manual-skip buttons render as YouTube timely-action overlay
+  // buttons (same mechanism as "Skip ads"). The actual DOM element is a
+  // <yt-button-container> with role="button". Block quick-skip while one is
+  // visible so the left/right arrows don't fire instead of activating it.
+  // Regular player controls live inside ytlr-player-actions-container and are
+  // already handled by quickSkipControlSelector, so this won't conflict.
+  var timelySel = 'yt-button-container[role="button"], [class*="timelyAction"], [class*="timely-action"]';
+  var inCtrls = false, inBrowse = false, inPane = false, inTimely = false;
   for (var p = 0; p < paths.length; p++) {
     for (var i = 0; i < paths[p].length; i++) {
       var n = paths[p][i];
@@ -112,9 +119,10 @@ function isQuickSkipBlockedByUi(e) {
       if (n.matches(quickSkipControlSelector)) inCtrls = true;
       if (n.matches(browseSel)) inBrowse = true;
       if (n.matches(paneSel)) inPane = true;
+      if (n.matches(timelySel)) inTimely = true;
     }
   }
-  if (inBrowse || (inPane && !inCtrls) || hasVisibleQuickSkipNode(document, dlgSel + ', ' + relSel)) return true;
+  if (inBrowse || (inPane && !inCtrls) || inTimely || hasVisibleQuickSkipNode(document, dlgSel + ', ' + relSel + ', ' + timelySel)) return true;
   var panels = document.querySelectorAll('.overlay-panel');
   for (var j = 0; j < panels.length; j++) {
     if (isVisibleFromQuickSkip(panels[j]) &&
