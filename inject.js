@@ -9,8 +9,9 @@
 // check, and the native HDR patches also lift Google's 4K60 rejection. On devices that decode VP9
 // in software and are too slow for 4K60 (Apple TV 4K 1st gen, AppleTV6-2) the video then falls
 // behind the audio. Google's own limit for that device is 1440p at any fps, or above 1440p at
-// 30fps or less. So unless the device is a known-fast model (2nd gen AppleTV11-1, 3rd gen
-// AppleTV14-1), refuse formats above 2560x1440 that are over 30fps or have no framerate given.
+// 30fps or less. So unless the device is a known-fast model (3rd gen AppleTV14-1), refuse
+// formats above 2560x1440 that are over 30fps or have no framerate given. The 2nd gen
+// (AppleTV11-1) is slow enough for 4K60 that it gets the same treatment (see 4K30 cap below).
 // Native patches are left alone, they are fine on the 3rd gen.
 //
 // HDR cap: HDR is VP9 profile 2 (vp09.02, 10-bit), which is heavier to decode in software than
@@ -23,6 +24,12 @@
 // allows software VP9 up to 1080p at 30fps or less, or 720p at any fps, on boxes that are not
 // the 4K 1st gen. We mirror that for VP9 formats. H.264 is left alone (hardware decoded).
 //
+// 4K30 cap (2nd gen AppleTV11-1, A12): the 2nd gen decodes VP9 in software (hardware VP9 needs
+// an Apple entitlement only the official YouTube app holds) and cannot hold 1x on 4K60: the
+// video falls behind the audio, then drops frames and skips audio to resync. 4K30 plays fine.
+// The 2nd gen is treated like the slow devices above for everything up to 1440p, but 4K above
+// 1440p is limited to 30fps. H.264 (hardware decoded, no VP9 software cost) is left alone.
+//
 // SHOW_BANNER prints the cap state and the user agent for 15 seconds after load. Detection is
 // confirmed on Apple TV HD (AppleTV5-3), 4K 1st gen (AppleTV6-2) and 4K 3rd gen (AppleTV14-1),
 // so by default it only shows on models it does not recognise. Set it to true to force it.
@@ -33,7 +40,8 @@ document.mutube = true;
 
 var BLOCK_4K_HDR = false;
 var ua = navigator.userAgent || '';
-var fastBox = /AppleTV(11|14)[-,]1/.test(ua);
+var gen3Box = /AppleTV14[-,]1/.test(ua);
+var fastBox = gen3Box;
 var hdBox = /AppleTV5[-,]3/.test(ua);
 var capOn = !fastBox;
 var SHOW_BANNER = !/AppleTV(5[-,]3|6[-,]2|11[-,]1|14[-,]1)/.test(ua);
@@ -53,7 +61,7 @@ window.addEventListener('load', function () {
   if (SHOW_BANNER && document.body) {
     var d = document.createElement('div');
     d.style.cssText = 'position:fixed;left:40px;bottom:40px;right:40px;z-index:2147483647;background:#000;color:#fff;font:26px monospace;padding:14px;word-break:break-all;opacity:0.9';
-    d.textContent = 'MuTube: ' + (hdBox ? 'CAP ON (Apple TV HD rules)' : (capOn ? 'CAP ON (4K60 blocked)' : 'CAP OFF')) + ' | ' + ua;
+    d.textContent = 'MuTube: ' + (hdBox ? 'CAP ON (Apple TV HD rules)' : (capOn ? 'CAP ON (4K30 cap)' : 'CAP OFF')) + ' | ' + ua;
     document.body.appendChild(d);
     setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 15000);
   }
