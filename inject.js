@@ -25,9 +25,10 @@
 //
 // Hardware VP9 detection: on tvOS 26.2+ with A12+ Apple TV 4K models, patcher.py registers
 // VideoToolbox's supplemental VP9 decoder before Cobalt queries VTIsHardwareDecodeSupported.
-// Cobalt's native capability check accepts decode-to-texture=true for VP9 only when hardware VP9
-// decode is active, so probing that tells us at runtime whether hardware VP9 is enabled and lets
-// any future/unrecognized hardware-VP9 Apple TV bypass software-decode caps automatically.
+// Cobalt's native video check reports plain VP9 SDR as supported only when VTIsHardwareDecodeSupported
+// said yes; its software VP9 path also requires an experimental=allowed parameter. Probing VP9 without
+// that parameter therefore tells us at runtime whether hardware VP9 is active, so any hardware-VP9
+// Apple TV, including unrecognised models, skips the software-decode caps automatically.
 //
 // SHOW_BANNER prints the cap state, VP9 decode path, and user agent for 15 seconds after load.
 // Detection is confirmed on Apple TV HD (AppleTV5-3), 4K 1st gen (AppleTV6-2) and 4K 3rd gen
@@ -40,7 +41,7 @@ document.mutube = true;
 var originalIsTypeSupported = window.MediaSource.isTypeSupported.bind(window.MediaSource);
 var vp9Hw = false;
 try {
-  vp9Hw = !!originalIsTypeSupported('video/webm; codecs="vp09.00.41.08"; decode-to-texture=true');
+  vp9Hw = !!originalIsTypeSupported('video/webm; codecs="vp09.00.41.08"');
 } catch (e) {}
 
 var BLOCK_4K_HDR = false;

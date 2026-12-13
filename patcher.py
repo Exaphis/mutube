@@ -24,7 +24,7 @@ LOG_HTML_ENTRY = b"MUTUBE_HTMLSCRIPT ra=%p\n"
 LOG_HTML_INJECT = b"MUTUBE_HTMLSCRIPT injected\n"
 LOG_CSP_ENTRY = b"MUTUBE_CSP ra=%p\n"
 LOG_CSP_INJECT = b"MUTUBE_CSP injected\n"
-LOG_VP9_HW_REGISTERED = b"MUTUBE_VP9_HW registered supplemental vp09 decoder\n"
+LOG_VP9_HW_REQUESTED = b"MUTUBE_VP9_HW requested supplemental vp09 decoder registration\n"
 LOG_VP9_HW_UNAVAILABLE = b"MUTUBE_VP9_HW symbol unavailable (tvOS < 26.2)\n"
 # Bytes reserved on stack for saved GP registers in save_regs()/restore_regs().
 SAVE_SIZE = 0xB0
@@ -435,7 +435,7 @@ def build_stub(kind, stub_va, addrs, orig_ins, enable_printf_logs):
             "movz w0, #0x3039",
             "movk w0, #0x7670, lsl #16",  # kCMVideoCodecType_VP9 ('vp09')
             "blr x16",
-            *emit_log(addrs, "log_vp9_hw_registered", include_ra=False, enabled=enable_printf_logs),
+            *emit_log(addrs, "log_vp9_hw_requested", include_ra=False, enabled=enable_printf_logs),
             "b vp9_hw_done",
             "vp9_hw_unavailable:",
             *emit_log(addrs, "log_vp9_hw_unavailable", include_ra=False, enabled=enable_printf_logs),
@@ -480,7 +480,7 @@ def patch_binary(data, enable_printf_logs=False):
             "log_html_inject": put(LOG_HTML_INJECT + b"\0"),
             "log_csp_entry": put(LOG_CSP_ENTRY + b"\0"),
             "log_csp_inject": put(LOG_CSP_INJECT + b"\0"),
-            "log_vp9_hw_registered": put(LOG_VP9_HW_REGISTERED + b"\0"),
+            "log_vp9_hw_requested": put(LOG_VP9_HW_REQUESTED + b"\0"),
             "log_vp9_hw_unavailable": put(LOG_VP9_HW_UNAVAILABLE + b"\0"),
         }
     alloc.alloc(0, 16)
