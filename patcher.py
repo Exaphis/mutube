@@ -24,6 +24,8 @@ LOG_HTML_ENTRY = b"MUTUBE_HTMLSCRIPT ra=%p\n"
 LOG_HTML_INJECT = b"MUTUBE_HTMLSCRIPT injected\n"
 LOG_CSP_ENTRY = b"MUTUBE_CSP ra=%p\n"
 LOG_CSP_INJECT = b"MUTUBE_CSP injected\n"
+LOG_VP9_HW_REGISTERED = b"MUTUBE_VP9_HW registered supplemental vp09 decoder\n"
+LOG_VP9_HW_UNAVAILABLE = b"MUTUBE_VP9_HW symbol unavailable (tvOS < 26.2)\n"
 # Bytes reserved on stack for saved GP registers in save_regs()/restore_regs().
 SAVE_SIZE = 0xB0
 # Register pairs saved/restored by stubs; order defines stack slot offsets.
@@ -53,6 +55,16 @@ COBALT_HOOKS = [
         "kind": "media_support",
         "entry_va": 0x101180894,
         "expect": ("mov", "x20, x1"),
+    },
+    {
+        # MediaCapabilities singleton ctor calls VTIsHardwareDecodeSupported('vp09')
+        # at 0x1011509a0. Hook right before the call (0x101150998, non-PC-relative)
+        # to call VTRegisterSupplementalVideoDecoderIfAvailable('vp09') on tvOS 26.2+.
+        "name": "cobalt_vp9_hw_decode",
+        "kind": "vp9_hw_decode",
+        "entry_va": 0x101150958,
+        "patch_va": 0x101150998,
+        "expect": ("mov", "w0, #0x3039"),
     },
 ]
 
@@ -408,6 +420,27 @@ def build_stub(kind, stub_va, addrs, orig_ins, enable_printf_logs):
             "ret",
             "media_profile2_continue:",
         ]
+    elif kind == "vp9_hw_decode":
+        # On tvOS 26.2+, VTRegisterSupplementalVideoDecoderIfAvailable is public
+        # and registers the system VP9 hardware decoder for the current process
+        # without requiring Apple's private entitlement. Resolve via dlsym so
+        # older tvOS versions and devices without VP9 silicon fall back cleanly.
+        lines += [
+            "movn x0, #1",  # RTLD_DEFAULT (-2)
+            *load_addr("x1", addrs["vt_register_supplemental_symbol"]),
+            *load_addr("x16", addrs["dlsym"]),
+            "blr x16",
+            "cbz x0, vp9_hw_unavailable",
+            "mov x16, x0",
+            "movz w0, #0x3039",
+            "movk w0, #0x7670, lsl #16",  # kCMVideoCodecType_VP9 ('vp09')
+            "blr x16",
+            *emit_log(addrs, "log_vp9_hw_registered", include_ra=False, enabled=enable_printf_logs),
+            "b vp9_hw_done",
+            "vp9_hw_unavailable:",
+            *emit_log(addrs, "log_vp9_hw_unavailable", include_ra=False, enabled=enable_printf_logs),
+            "vp9_hw_done:",
+        ]
     else:
         raise ValueError(f"unknown stub kind: {kind}")
 
@@ -439,6 +472,7 @@ def patch_binary(data, enable_printf_logs=False):
         "sel_register_name_symbol": put(b"sel_registerName\0"),
         "class_get_method_symbol": put(b"class_getClassMethod\0"),
         "hdr_eligible_selector": put(b"eligibleForHDRPlayback\0"),
+        "vt_register_supplemental_symbol": put(b"VTRegisterSupplementalVideoDecoderIfAvailable\0"),
     }
     if enable_printf_logs:
         offs |= {
@@ -446,6 +480,8 @@ def patch_binary(data, enable_printf_logs=False):
             "log_html_inject": put(LOG_HTML_INJECT + b"\0"),
             "log_csp_entry": put(LOG_CSP_ENTRY + b"\0"),
             "log_csp_inject": put(LOG_CSP_INJECT + b"\0"),
+            "log_vp9_hw_registered": put(LOG_VP9_HW_REGISTERED + b"\0"),
+            "log_vp9_hw_unavailable": put(LOG_VP9_HW_UNAVAILABLE + b"\0"),
         }
     alloc.alloc(0, 16)
 
@@ -465,10 +501,17 @@ def patch_binary(data, enable_printf_logs=False):
     if enable_printf_logs:
         addrs["printf"] = resolve_stub_va(info, "_printf")
 
-    # Resolve final patch sites dynamically from function entry + prologue scan.
+    # Resolve final patch sites dynamically from function entry + prologue scan,
+    # or use an explicit patch_va when the first post-prologue insn is PC-relative.
     resolved = []
     for p in PATCHES + COBALT_HOOKS:
-        site_va, site_off, orig_ins, insn = resolve_patch_site(data, info, p["entry_va"])
+        if "patch_va" in p:
+            site_va = p["patch_va"]
+            site_off = va_to_off(info, site_va)
+            orig_ins = read_u32(data, site_off)
+            insn = disasm_one(data[site_off:site_off + 4], site_va)
+        else:
+            site_va, site_off, orig_ins, insn = resolve_patch_site(data, info, p["entry_va"])
         if (insn.mnemonic, insn.op_str) != p["expect"]:
             raise ValueError(
                 f"{p['name']}: at {hex(site_va)} expected {p['expect'][0]} {p['expect'][1]}, got {insn.mnemonic} {insn.op_str}"
