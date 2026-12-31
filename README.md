@@ -43,15 +43,22 @@ TizenTube has loaded successfully.
 
 ## Playback limits
 
-MuTube enables higher resolutions, but older devices can fall behind the audio
-when decoding demanding formats. It applies these caps automatically:
+On **tvOS 26.2+** with **Apple TV 4K (2nd generation and newer)**, MuTube calls
+Apple's public `VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9)`
+API before Cobalt initializes its decoder capabilities. This unlocks native
+VideoToolbox hardware VP9 decoding (including 4K60 SDR and HDR) without needing
+the private App Store entitlement.
+
+On older tvOS versions, or models without VP9 hardware decode silicon (Apple TV HD
+and Apple TV 4K 1st generation), VP9 falls back to software decoding. MuTube then
+applies these caps automatically:
 
 | Device | Limits |
 | --- | --- |
 | Apple TV HD | VP9 up to 1080p30 or 720p. Uses H.264 for 1080p60. |
 | Apple TV 4K (1st generation) | Allows 1440p60 and 4K30, but blocks 4K60. HDR allows 1080p60, 1440p30 and 4K30. |
 | Apple TV 4K (2nd and 3rd generations) | No additional caps. |
-| Unrecognized models | Same general caps as the 4K (1st generation). |
+| Unrecognized models | Same general caps as the 4K (1st generation), unless hardware VP9 is active (then no caps). |
 
 Known issues:
 
